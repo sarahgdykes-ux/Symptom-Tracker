@@ -1,27 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabase } from '@/lib/supabase'
 
 export async function POST(request: NextRequest) {
   try {
-    if (!supabase) {
-      return NextResponse.json({ error: 'Supabase not configured' }, { status: 500 })
-    }
+    const { symptoms } = await request.json()
 
-    const { userId } = await request.json()
-
-    if (!userId) {
-      return NextResponse.json({ error: 'User ID required' }, { status: 400 })
-    }
-
-    // Fetch user's symptoms
-    const { data: symptoms, error: fetchError } = await supabase
-      .from('symptoms')
-      .select('*')
-      .eq('user_id', userId)
-      .order('date', { ascending: false })
-
-    if (fetchError) {
-      return NextResponse.json({ error: 'Failed to fetch symptoms' }, { status: 500 })
+    if (!symptoms) {
+      return NextResponse.json({ error: 'Symptoms data required' }, { status: 400 })
     }
 
     if (!symptoms || symptoms.length === 0) {

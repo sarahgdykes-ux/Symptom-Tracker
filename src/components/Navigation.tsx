@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge'
 
 export function Navigation() {
   const pathname = usePathname()
-  const { user, signOut } = useAuth()
+  const { user, signOut, isDemo, disableDemoMode } = useAuth()
 
   const navItems = [
     { href: '/', label: 'Dashboard' },
@@ -19,8 +19,16 @@ export function Navigation() {
     { href: '/doctor-prep', label: 'Doctor Visit Prep' },
   ]
 
-  if (!user) {
+  if (!user && !isDemo) {
     return null
+  }
+
+  const handleSignOut = async () => {
+    if (isDemo) {
+      disableDemoMode()
+    } else {
+      await signOut()
+    }
   }
 
   return (
@@ -32,6 +40,9 @@ export function Navigation() {
               <Link href="/" className="text-xl font-bold text-blue-600">
                 Symptom Tracker
               </Link>
+              {isDemo && (
+                <Badge variant="secondary" className="ml-2">Demo</Badge>
+              )}
             </div>
             <div className="hidden sm:ml-6 sm:flex sm:space-x-8">
               {navItems.map((item) => {
@@ -52,8 +63,13 @@ export function Navigation() {
               })}
             </div>
           </div>
-          <div className="flex items-center">
-            <Button variant="outline" onClick={signOut}>
+          <div className="flex items-center gap-2">
+            {isDemo && (
+              <Button variant="outline" size="sm" onClick={disableDemoMode}>
+                Exit Demo
+              </Button>
+            )}
+            <Button variant="outline" onClick={handleSignOut}>
               Sign Out
             </Button>
           </div>

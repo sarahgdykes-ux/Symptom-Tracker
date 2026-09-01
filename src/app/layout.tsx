@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { DemoAuthProvider } from "@/contexts/DemoAuthContext";
 import { Navigation } from "@/components/Navigation";
 
 const geistSans = Geist({
@@ -26,10 +27,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <AuthProvider>
-          <Navigation />
-          <main className="flex-1">{children}</main>
-        </AuthProvider>
+        <DemoAuthProvider>
+          <AuthProvider>
+            <Navigation />
+            <main className="flex-1">{children}</main>
+          </AuthProvider>
+        </DemoAuthProvider>
       </body>
     </html>
   );

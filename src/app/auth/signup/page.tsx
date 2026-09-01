@@ -18,7 +18,7 @@ export default function SignupPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const { signUp } = useAuth()
+  const { signUp, isDemo } = useAuth()
   const router = useRouter()
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -45,6 +45,11 @@ export default function SignupPage() {
     } else {
       router.push('/')
     }
+  }
+
+  if (isDemo) {
+    router.push('/')
+    return null
   }
 
   return (
@@ -108,6 +113,9 @@ export default function SignupPage() {
                 Sign in
               </Link>
             </p>
+            <Link href="/" className="text-sm text-center text-gray-500 hover:underline">
+              ← Back to home
+            </Link>
           </CardFooter>
         </form>
       </Card>

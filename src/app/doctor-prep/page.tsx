@@ -2,15 +2,19 @@
 
 import { useEffect, useState } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
+import { useDemoAuth } from '@/contexts/DemoAuthContext'
+import { supabase } from '@/lib/supabase'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Badge } from '@/components/ui/badge'
 
 export const dynamic = 'force-dynamic'
 
 export default function DoctorPrepPage() {
-  const { user } = useAuth()
+  const { user, isDemo } = useAuth()
+  const demoAuth = useDemoAuth()
   const [summary, setSummary] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -18,22 +22,47 @@ export default function DoctorPrepPage() {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
-    if (user) {
+    if (user || isDemo) {
       fetchSummary()
     }
-  }, [user])
+  }, [user, isDemo])
 
   const fetchSummary = async () => {
     try {
       setLoading(true)
       setError(null)
 
+      let symptomsData
+
+      if (isDemo) {
+        symptomsData = demoAuth.getSymptoms()
+      } else {
+        if (!supabase) {
+          setError('Supabase not configured')
+          return
+        }
+
+        const { data } = await supabase
+          .from('symptoms')
+          .select('*')
+          .eq('user_id', user?.id)
+          .order('date', { ascending: false })
+
+        symptomsData = data || []
+      }
+
+      if (!symptomsData || symptomsData.length === 0) {
+        setSummary('No symptom data available for doctor visit preparation. Please log some symptoms first.')
+        setHasData(false)
+        return
+      }
+
       const response = await fetch('/api/doctor-prep', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ userId: user?.id }),
+        body: JSON.stringify({ symptoms: symptomsData }),
       })
 
       if (!response.ok) {
@@ -89,6 +118,9 @@ export default function DoctorPrepPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Doctor Visit Prep</h1>
         <p className="text-gray-600 mt-2">Generate a summary to share with your healthcare professional</p>
+        {isDemo && (
+          <Badge variant="secondary" className="mt-2">Demo Mode</Badge>
+        )}
       </div>
 
       {error && (

@@ -2,6 +2,26 @@
 
 A comprehensive web application for tracking symptoms, identifying patterns, and preparing for doctor visits. Built with Next.js, TypeScript, Supabase, and modern React patterns.
 
+## 🎮 Demo Mode
+
+**New Feature!** You can now try the application in Demo Mode without any setup:
+
+- **No account required** - Just click "Start Demo Mode" on the landing page
+- **Works offline** - Data is stored locally in your browser
+- **Full feature access** - Test all features including sample data
+- **Privacy focused** - Your data stays on your device
+- **Perfect for testing** - Experience the full application before committing
+
+**To use Demo Mode:**
+1. Open the application
+2. Click "Start Demo Mode" on the landing page
+3. Enter any email (this is just for demo purposes)
+4. Start logging symptoms or load sample data
+
+**To exit Demo Mode:**
+- Click "Exit Demo" in the navigation bar
+- Or "Sign Out" to return to the landing page
+
 ## Features
 
 - **Symptom Logging**: Easy-to-use form for recording symptoms with severity, notes, medications, and contextual factors

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
+import { useDemoAuth } from '@/contexts/DemoAuthContext'
 import { supabase } from '@/lib/supabase'
 import { Symptom } from '@/types/symptom'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -14,31 +15,34 @@ export const dynamic = 'force-dynamic'
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16']
 
 export default function InsightsPage() {
-  const { user } = useAuth()
+  const { user, isDemo } = useAuth()
+  const demoAuth = useDemoAuth()
   const [symptoms, setSymptoms] = useState<Symptom[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (user) {
+    if (user || isDemo) {
       fetchSymptoms()
     }
-  }, [user])
+  }, [user, isDemo])
 
   const fetchSymptoms = async () => {
     try {
       setLoading(true)
-      if (!supabase) {
-        setError('Supabase not configured')
-        return
-      }
-      const { data, error } = await supabase
-        .from('symptoms')
-        .select('*')
-        .order('date', { ascending: true })
+      
+      if (isDemo) {
+        const demoSymptoms = useDemoAuth().getSymptoms()
+        setSymptoms(demoSymptoms as any[])
+      } else if (supabase) {
+        const { data, error } = await supabase
+          .from('symptoms')
+          .select('*')
+          .order('date', { ascending: true })
 
-      if (error) throw error
-      setSymptoms(data || [])
+        if (error) throw error
+        setSymptoms(data || [])
+      }
     } catch (err) {
       setError('Failed to load symptoms')
       console.error(err)

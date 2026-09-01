@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
+import { useDemoAuth } from '@/contexts/DemoAuthContext'
 import { supabase } from '@/lib/supabase'
 import { SEVERITY_LEVELS, TIME_OF_DAY_OPTIONS, MOOD_OPTIONS, WEATHER_OPTIONS } from '@/types/symptom'
 import { Button } from '@/components/ui/button'
@@ -11,12 +12,14 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 export const dynamic = 'force-dynamic'
 
 export default function AddSymptomPage() {
-  const { user } = useAuth()
+  const { user, isDemo } = useAuth()
+  const demoAuth = useDemoAuth()
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -44,13 +47,8 @@ export default function AddSymptomPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
-    if (!user) {
+    if (!user && !isDemo) {
       setError('You must be logged in to add symptoms')
-      return
-    }
-
-    if (!supabase) {
-      setError('Supabase not configured')
       return
     }
 
@@ -69,23 +67,45 @@ export default function AddSymptomPage() {
       setLoading(true)
       setError(null)
 
-      const { error: insertError } = await supabase.from('symptoms').insert({
-        user_id: user.id,
-        date: formData.date,
-        symptom: formData.symptom,
-        severity: formData.severity,
-        notes: formData.notes || null,
-        medication: formData.medication || null,
-        dosage: formData.dosage || null,
-        time_of_day: formData.time_of_day || null,
-        sleep_hours: formData.sleep_hours ? parseFloat(formData.sleep_hours) : null,
-        mood: formData.mood || null,
-        weather: formData.weather || null,
-        location: formData.location || null,
-        meals: formData.meals || null,
-      })
+      if (isDemo) {
+        await demoAuth.addSymptom({
+          date: formData.date,
+          symptom: formData.symptom,
+          severity: formData.severity,
+          notes: formData.notes || null,
+          medication: formData.medication || null,
+          dosage: formData.dosage || null,
+          time_of_day: formData.time_of_day || null,
+          sleep_hours: formData.sleep_hours ? parseFloat(formData.sleep_hours) : null,
+          mood: formData.mood || null,
+          weather: formData.weather || null,
+          location: formData.location || null,
+          meals: formData.meals || null,
+        })
+      } else {
+        if (!supabase) {
+          setError('Supabase not configured')
+          return
+        }
 
-      if (insertError) throw insertError
+        const { error: insertError } = await supabase.from('symptoms').insert({
+          user_id: user?.id,
+          date: formData.date,
+          symptom: formData.symptom,
+          severity: formData.severity,
+          notes: formData.notes || null,
+          medication: formData.medication || null,
+          dosage: formData.dosage || null,
+          time_of_day: formData.time_of_day || null,
+          sleep_hours: formData.sleep_hours ? parseFloat(formData.sleep_hours) : null,
+          mood: formData.mood || null,
+          weather: formData.weather || null,
+          location: formData.location || null,
+          meals: formData.meals || null,
+        })
+
+        if (insertError) throw insertError
+      }
 
       setSuccess(true)
       setTimeout(() => {
@@ -104,6 +124,9 @@ export default function AddSymptomPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Log a Symptom</h1>
         <p className="text-gray-600 mt-2">Record your symptoms and related information</p>
+        {isDemo && (
+          <Badge variant="secondary" className="mt-2">Demo Mode</Badge>
+        )}
       </div>
 
       {success && (

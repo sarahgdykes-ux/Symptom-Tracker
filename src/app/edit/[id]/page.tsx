@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
+import { useDemoAuth } from '@/contexts/DemoAuthContext'
 import { supabase } from '@/lib/supabase'
 import { SEVERITY_LEVELS, TIME_OF_DAY_OPTIONS, MOOD_OPTIONS, WEATHER_OPTIONS, Symptom } from '@/types/symptom'
 import { Button } from '@/components/ui/button'
@@ -12,11 +13,13 @@ import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Badge } from '@/components/ui/badge'
 
 export const dynamic = 'force-dynamic'
 
 export default function EditSymptomPage({ params }: { params: Promise<{ id: string }> }) {
-  const { user } = useAuth()
+  const { user, isDemo } = useAuth()
+  const demoAuth = useDemoAuth()
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -54,43 +57,65 @@ export default function EditSymptomPage({ params }: { params: Promise<{ id: stri
   const fetchSymptom = async (symptomId: string) => {
     try {
       setFetchLoading(true)
-      if (!supabase) {
-        setError('Supabase not configured')
-        return
-      }
-      const { data, error } = await supabase
-        .from('symptoms')
-        .select('*')
-        .eq('id', symptomId)
-        .single()
+      
+      if (isDemo) {
+        const demoSymptoms = demoAuth.getSymptoms()
+        const symptom = demoSymptoms.find(s => s.id === symptomId)
+        if (!symptom) {
+          setNotFound(true)
+          return
+        }
 
-      if (error) throw error
-      if (!data) {
-        setNotFound(true)
-        return
-      }
+        // Populate form
+        setFormData({
+          date: symptom.date,
+          symptom: symptom.symptom,
+          severity: symptom.severity,
+          notes: symptom.notes || '',
+          medication: symptom.medication || '',
+          dosage: symptom.dosage || '',
+          time_of_day: symptom.time_of_day || '',
+          sleep_hours: symptom.sleep_hours?.toString() || '',
+          mood: symptom.mood || '',
+          weather: symptom.weather || '',
+          location: symptom.location || '',
+          meals: symptom.meals || '',
+        })
+      } else if (supabase) {
+        const { data, error } = await supabase
+          .from('symptoms')
+          .select('*')
+          .eq('id', symptomId)
+          .single()
 
-      // Check ownership
-      if (data.user_id !== user?.id) {
-        setError('You do not have permission to edit this symptom')
-        return
-      }
+        if (error) throw error
+        if (!data) {
+          setNotFound(true)
+          return
+        }
 
-      // Populate form
-      setFormData({
-        date: data.date,
-        symptom: data.symptom,
-        severity: data.severity,
-        notes: data.notes || '',
-        medication: data.medication || '',
-        dosage: data.dosage || '',
-        time_of_day: data.time_of_day || '',
-        sleep_hours: data.sleep_hours?.toString() || '',
-        mood: data.mood || '',
-        weather: data.weather || '',
-        location: data.location || '',
-        meals: data.meals || '',
-      })
+        // Check ownership
+        if (data.user_id !== user?.id) {
+          setError('You do not have permission to edit this symptom')
+          return
+        }
+
+        // Populate form
+        setFormData({
+          date: data.date,
+          symptom: data.symptom,
+          severity: data.severity,
+          notes: data.notes || '',
+          medication: data.medication || '',
+          dosage: data.dosage || '',
+          time_of_day: data.time_of_day || '',
+          sleep_hours: data.sleep_hours?.toString() || '',
+          mood: data.mood || '',
+          weather: data.weather || '',
+          location: data.location || '',
+          meals: data.meals || '',
+        })
+      }
     } catch (err) {
       setError('Failed to load symptom')
       console.error(err)
@@ -106,13 +131,8 @@ export default function EditSymptomPage({ params }: { params: Promise<{ id: stri
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
-    if (!user) {
+    if (!user && !isDemo) {
       setError('You must be logged in to edit symptoms')
-      return
-    }
-
-    if (!supabase) {
-      setError('Supabase not configured')
       return
     }
 
@@ -131,9 +151,8 @@ export default function EditSymptomPage({ params }: { params: Promise<{ id: stri
       setLoading(true)
       setError(null)
 
-      const { error: updateError } = await supabase
-        .from('symptoms')
-        .update({
+      if (isDemo) {
+        await demoAuth.updateSymptom(id, {
           date: formData.date,
           symptom: formData.symptom,
           severity: formData.severity,
@@ -147,10 +166,33 @@ export default function EditSymptomPage({ params }: { params: Promise<{ id: stri
           location: formData.location || null,
           meals: formData.meals || null,
         })
-        .eq('id', id)
-        .eq('user_id', user.id)
+      } else {
+        if (!supabase) {
+          setError('Supabase not configured')
+          return
+        }
 
-      if (updateError) throw updateError
+        const { error: updateError } = await supabase
+          .from('symptoms')
+          .update({
+            date: formData.date,
+            symptom: formData.symptom,
+            severity: formData.severity,
+            notes: formData.notes || null,
+            medication: formData.medication || null,
+            dosage: formData.dosage || null,
+            time_of_day: formData.time_of_day || null,
+            sleep_hours: formData.sleep_hours ? parseFloat(formData.sleep_hours) : null,
+            mood: formData.mood || null,
+            weather: formData.weather || null,
+            location: formData.location || null,
+            meals: formData.meals || null,
+          })
+          .eq('id', id)
+          .eq('user_id', user?.id)
+
+        if (updateError) throw updateError
+      }
 
       setSuccess(true)
       setTimeout(() => {
@@ -193,6 +235,9 @@ export default function EditSymptomPage({ params }: { params: Promise<{ id: stri
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Edit Symptom</h1>
         <p className="text-gray-600 mt-2">Update your symptom record</p>
+        {isDemo && (
+          <Badge variant="secondary" className="mt-2">Demo Mode</Badge>
+        )}
       </div>
 
       {success && (

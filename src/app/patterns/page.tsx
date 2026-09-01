@@ -2,36 +2,67 @@
 
 import { useEffect, useState } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
+import { useDemoAuth } from '@/contexts/DemoAuthContext'
+import { supabase } from '@/lib/supabase'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 
 export const dynamic = 'force-dynamic'
 
 export default function PatternsPage() {
-  const { user } = useAuth()
+  const { user, isDemo } = useAuth()
+  const demoAuth = useDemoAuth()
   const [insights, setInsights] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [hasData, setHasData] = useState(true)
 
   useEffect(() => {
-    if (user) {
+    if (user || isDemo) {
       fetchInsights()
     }
-  }, [user])
+  }, [user, isDemo])
 
   const fetchInsights = async () => {
     try {
       setLoading(true)
       setError(null)
 
+      let symptomsData
+
+      if (isDemo) {
+        symptomsData = demoAuth.getSymptoms()
+      } else {
+        // For real app, we'll use the API route with the symptoms data
+        if (!supabase) {
+          setError('Supabase not configured')
+          return
+        }
+
+        const { data } = await supabase
+          .from('symptoms')
+          .select('*')
+          .eq('user_id', user?.id)
+          .order('date', { ascending: false })
+
+        symptomsData = data || []
+      }
+
+      if (!symptomsData || symptomsData.length === 0) {
+        setInsights('No symptom data available for analysis. Please log some symptoms first.')
+        setHasData(false)
+        return
+      }
+
+      // Call the API with symptoms data directly
       const response = await fetch('/api/ai-insights', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ userId: user?.id }),
+        body: JSON.stringify({ symptoms: symptomsData }),
       })
 
       if (!response.ok) {
@@ -65,6 +96,9 @@ export default function PatternsPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Pattern Insights</h1>
         <p className="text-gray-600 mt-2">AI-powered analysis of your symptom patterns</p>
+        {isDemo && (
+          <Badge variant="secondary" className="mt-2">Demo Mode</Badge>
+        )}
       </div>
 
       {error && (

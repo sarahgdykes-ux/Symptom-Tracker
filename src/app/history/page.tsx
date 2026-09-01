@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
+import { useDemoAuth } from '@/contexts/DemoAuthContext'
 import { supabase } from '@/lib/supabase'
 import { Symptom, SymptomFormData } from '@/types/symptom'
 import { Button } from '@/components/ui/button'
@@ -18,7 +19,8 @@ import { exportToCSV, downloadCSV, parseCSV, validateCSVStructure } from '@/lib/
 export const dynamic = 'force-dynamic'
 
 export default function HistoryPage() {
-  const { user } = useAuth()
+  const { user, isDemo } = useAuth()
+  const demoAuth = useDemoAuth()
   const router = useRouter()
   const [symptoms, setSymptoms] = useState<Symptom[]>([])
   const [filteredSymptoms, setFilteredSymptoms] = useState<Symptom[]>([])
@@ -38,10 +40,10 @@ export default function HistoryPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (user) {
+    if (user || isDemo) {
       fetchSymptoms()
     }
-  }, [user])
+  }, [user, isDemo])
 
   useEffect(() => {
     filterAndSortSymptoms()
@@ -50,17 +52,18 @@ export default function HistoryPage() {
   const fetchSymptoms = async () => {
     try {
       setLoading(true)
-      if (!supabase) {
-        setError('Supabase not configured')
-        return
-      }
-      const { data, error } = await supabase
-        .from('symptoms')
-        .select('*')
-        .order('date', { ascending: false })
+      
+      if (isDemo) {
+        setSymptoms(demoAuth.getSymptoms() as any[])
+      } else if (supabase) {
+        const { data, error } = await supabase
+          .from('symptoms')
+          .select('*')
+          .order('date', { ascending: false })
 
-      if (error) throw error
-      setSymptoms(data || [])
+        if (error) throw error
+        setSymptoms(data || [])
+      }
     } catch (err) {
       setError('Failed to load symptoms')
       console.error(err)
@@ -112,18 +115,18 @@ export default function HistoryPage() {
 
   const handleDelete = async () => {
     if (!selectedSymptom) return
-    if (!supabase) {
-      setError('Supabase not configured')
-      return
-    }
 
     try {
-      const { error } = await supabase
-        .from('symptoms')
-        .delete()
-        .eq('id', selectedSymptom.id)
+      if (isDemo) {
+        await demoAuth.removeSymptom(selectedSymptom.id)
+      } else if (supabase) {
+        const { error } = await supabase
+          .from('symptoms')
+          .delete()
+          .eq('id', selectedSymptom.id)
 
-      if (error) throw error
+        if (error) throw error
+      }
 
       setSymptoms(symptoms.filter(s => s.id !== selectedSymptom.id))
       setDeleteDialogOpen(false)
@@ -155,7 +158,7 @@ export default function HistoryPage() {
     const file = event.target.files?.[0]
     if (!file) return
 
-    if (!user) {
+    if (!user && !isDemo) {
       setImportErrors(['You must be logged in to import symptoms'])
       return
     }
@@ -189,41 +192,54 @@ export default function HistoryPage() {
       }
 
       // Import to database
-      if (!supabase) {
-        setImportErrors(['Supabase not configured'])
-        setImporting(false)
-        return
-      }
-
-      const supabaseClient = supabase
-      const importPromises = data.map(async (row: SymptomFormData) => {
-        const { error } = await supabaseClient.from('symptoms').insert({
-          user_id: user?.id,
-          date: row.date,
-          symptom: row.symptom,
-          severity: row.severity,
-          notes: row.notes || null,
-          medication: row.medication || null,
-          dosage: row.dosage || null,
-          time_of_day: row.time_of_day || null,
-          sleep_hours: row.sleep_hours || null,
-          mood: row.mood || null,
-          weather: row.weather || null,
-          location: row.location || null,
-          meals: row.meals || null,
-        })
-        return error
-      })
-
-      const importResults = await Promise.all(importPromises)
-      const failedImports = importResults.filter(r => r !== null)
-
-      if (failedImports.length > 0) {
-        setImportErrors([`Failed to import ${failedImports.length} records`])
-      } else {
+      if (isDemo) {
+        // Demo mode import
+        for (const row of data) {
+          await demoAuth.addSymptom({
+            ...row,
+            user_id: demoAuth.user?.id || '',
+          })
+        }
         setImportSuccess(true)
         setImportDialogOpen(false)
-        fetchSymptoms() // Refresh the data
+        fetchSymptoms()
+      } else {
+        if (!supabase) {
+          setImportErrors(['Supabase not configured'])
+          setImporting(false)
+          return
+        }
+
+        const supabaseClient = supabase
+        const importPromises = data.map(async (row: SymptomFormData) => {
+          const { error } = await supabaseClient.from('symptoms').insert({
+            user_id: user?.id,
+            date: row.date,
+            symptom: row.symptom,
+            severity: row.severity,
+            notes: row.notes || null,
+            medication: row.medication || null,
+            dosage: row.dosage || null,
+            time_of_day: row.time_of_day || null,
+            sleep_hours: row.sleep_hours || null,
+            mood: row.mood || null,
+            weather: row.weather || null,
+            location: row.location || null,
+            meals: row.meals || null,
+          })
+          return error
+        })
+
+        const importResults = await Promise.all(importPromises)
+        const failedImports = importResults.filter(r => r !== null)
+
+        if (failedImports.length > 0) {
+          setImportErrors([`Failed to import ${failedImports.length} records`])
+        } else {
+          setImportSuccess(true)
+          setImportDialogOpen(false)
+          fetchSymptoms()
+        }
       }
     } catch (err) {
       setImportErrors(['Failed to process CSV file'])
@@ -255,6 +271,9 @@ export default function HistoryPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Symptom History</h1>
         <p className="text-gray-600 mt-2">View and manage your symptom records</p>
+        {isDemo && (
+          <Badge variant="secondary" className="mt-2">Demo Mode</Badge>
+        )}
       </div>
 
       {error && (
