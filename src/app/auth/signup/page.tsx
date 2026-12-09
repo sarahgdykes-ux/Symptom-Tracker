@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/contexts/AuthContext'
@@ -18,7 +18,8 @@ export default function SignupPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const { signUp, isDemo } = useAuth()
+  const [confirmationSent, setConfirmationSent] = useState(false)
+  const { signUp, isDeviceMode } = useAuth()
   const router = useRouter()
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -37,18 +38,25 @@ export default function SignupPage() {
 
     setLoading(true)
 
-    const { error } = await signUp(email, password)
+    const { error, needsConfirmation } = await signUp(email, password)
 
     if (error) {
       setError(error.message)
+      setLoading(false)
+    } else if (needsConfirmation) {
+      setConfirmationSent(true)
       setLoading(false)
     } else {
       router.push('/')
     }
   }
 
-  if (isDemo) {
-    router.push('/')
+  // Using on-device storage: there's no account to sign in to
+  useEffect(() => {
+    if (isDeviceMode) router.replace('/')
+  }, [isDeviceMode, router])
+
+  if (isDeviceMode) {
     return null
   }
 
@@ -64,6 +72,13 @@ export default function SignupPage() {
             {error && (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            {confirmationSent && (
+              <Alert className="bg-green-50 border-green-200">
+                <AlertDescription className="text-green-800">
+                  Account created. Check your email for a confirmation link, then sign in.
+                </AlertDescription>
               </Alert>
             )}
             <div className="space-y-2">

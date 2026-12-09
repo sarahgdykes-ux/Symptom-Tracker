@@ -1,41 +1,42 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { User, Session, AuthError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
+import { useDeviceStorage } from '@/contexts/DeviceStorageContext'
 
 interface AuthContextType {
   user: User | null
   session: Session | null
+  /** True until both the Supabase session and device-mode state have been read. */
   loading: boolean
-  signUp: (email: string, password: string) => Promise<{ error: AuthError | null }>
+  signUp: (email: string, password: string) => Promise<{ error: AuthError | null; needsConfirmation: boolean }>
   signIn: (email: string, password: string) => Promise<{ error: AuthError | null }>
   signOut: () => Promise<void>
-  isDemo: boolean
-  enableDemoMode: () => void
-  disableDemoMode: () => void
+  /** On-device mode state comes from DeviceStorageContext so there is only one source of truth. */
+  isDeviceMode: boolean
+  enableDeviceMode: () => void
+  disableDeviceMode: () => void
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const device = useDeviceStorage()
   const [user, setUser] = useState<User | null>(null)
   const [session, setSession] = useState<Session | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [isDemo, setIsDemo] = useState(false)
+  // Only wait for a session when a database is configured
+  const [supabaseLoading, setSupabaseLoading] = useState(() => supabase !== null)
 
   useEffect(() => {
-    if (!supabase) {
-      setLoading(false)
-      return
-    }
+    if (!supabase) return
 
     // Get initial session
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session)
       setUser(session?.user ?? null)
-      setLoading(false)
+      setSupabaseLoading(false)
     })
 
     // Listen for auth changes
@@ -44,24 +45,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session)
       setUser(session?.user ?? null)
-      setLoading(false)
+      setSupabaseLoading(false)
     })
 
     return () => subscription.unsubscribe()
   }, [])
 
-  const signUp = async (email: string, password: string) => {
+  const signUp = useCallback(async (email: string, password: string) => {
     if (!supabase) {
-      return { error: { message: 'Supabase not configured' } as AuthError }
+      return { error: { message: 'Supabase not configured' } as AuthError, needsConfirmation: false }
     }
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
     })
-    return { error }
-  }
+    // When email confirmation is switched on, Supabase creates the account but
+    // returns no session until the user clicks the link in their email.
+    return { error, needsConfirmation: !error && !data.session }
+  }, [])
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = useCallback(async (email: string, password: string) => {
     if (!supabase) {
       return { error: { message: 'Supabase not configured' } as AuthError }
     }
@@ -70,33 +73,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password,
     })
     return { error }
-  }
+  }, [])
 
-  const signOut = async () => {
+  const signOut = useCallback(async () => {
     if (!supabase) return
     await supabase.auth.signOut()
-  }
+  }, [])
 
-  const enableDemoMode = () => {
-    setIsDemo(true)
-  }
+  const loading = supabaseLoading || device.loading
+  const { isDeviceMode, enableDeviceMode, disableDeviceMode } = device
 
-  const disableDemoMode = () => {
-    setIsDemo(false)
-  }
+  // Memoised so pages that depend on this context don't re-run effects every render
+  const value = useMemo<AuthContextType>(() => ({
+    user,
+    session,
+    loading,
+    signUp,
+    signIn,
+    signOut,
+    isDeviceMode,
+    enableDeviceMode,
+    disableDeviceMode,
+  }), [user, session, loading, signUp, signIn, signOut, isDeviceMode, enableDeviceMode, disableDeviceMode])
 
   return (
-    <AuthContext.Provider value={{ 
-      user, 
-      session, 
-      loading, 
-      signUp, 
-      signIn, 
-      signOut,
-      isDemo,
-      enableDemoMode,
-      disableDemoMode,
-    }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   )
@@ -108,4 +109,24 @@ export function useAuth() {
     throw new Error('useAuth must be used within an AuthProvider')
   }
   return context
+}
+
+/**
+ * For pages that need a signed-in user (Supabase or device).
+ * Sends anyone who isn't signed in back to the landing page instead of leaving
+ * them on a loading spinner. `ready` is true once there is a user to load data for.
+ */
+export function useRequireAuth() {
+  const auth = useAuth()
+  const device = useDeviceStorage()
+  const router = useRouter()
+  const signedIn = !!auth.user || (auth.isDeviceMode && !!device.user)
+
+  useEffect(() => {
+    if (!auth.loading && !signedIn) {
+      router.replace('/')
+    }
+  }, [auth.loading, signedIn, router])
+
+  return { ...auth, ready: !auth.loading && signedIn }
 }
