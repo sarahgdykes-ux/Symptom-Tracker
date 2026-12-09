@@ -356,10 +356,10 @@ export default function HistoryPage() {
                     </div>
                   </div>
                   <DropdownMenu>
-                    <DropdownMenuTrigger>
-                      <Button variant="outline" size="sm">
-                        Actions
-                      </Button>
+                    {/* render makes the menu's own button look like Button, instead of
+                        putting a second <button> inside it (invalid HTML) */}
+                    <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+                      Actions
                     </DropdownMenuTrigger>
                     <DropdownMenuContent>
                       <DropdownMenuItem onClick={() => {
