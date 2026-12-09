@@ -1,9 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useAuth } from '@/contexts/AuthContext'
-import { useDemoAuth } from '@/contexts/DemoAuthContext'
-import { supabase } from '@/lib/supabase'
+import { useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { useRequireAuth } from '@/contexts/AuthContext'
+import { useSymptoms } from '@/hooks/useSymptoms'
+import { todayLocalISO } from '@/lib/dateUtils'
+import { getDoctorVisitSummary } from '@/lib/analysis'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -13,72 +15,18 @@ import { Badge } from '@/components/ui/badge'
 export const dynamic = 'force-dynamic'
 
 export default function DoctorPrepPage() {
-  const { user, isDemo } = useAuth()
-  const demoAuth = useDemoAuth()
-  const [summary, setSummary] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [hasData, setHasData] = useState(true)
+  const { isDeviceMode, ready } = useRequireAuth()
+  const router = useRouter()
+  const { symptoms, loading, error: loadError } = useSymptoms(ready)
   const [copied, setCopied] = useState(false)
+  // The user's local date when the page opened, used for "last 30 days"
+  const [today] = useState(todayLocalISO)
 
-  useEffect(() => {
-    if (user || isDemo) {
-      fetchSummary()
-    }
-  }, [user, isDemo])
-
-  const fetchSummary = async () => {
-    try {
-      setLoading(true)
-      setError(null)
-
-      let symptomsData
-
-      if (isDemo) {
-        symptomsData = demoAuth.getSymptoms()
-      } else {
-        if (!supabase) {
-          setError('Supabase not configured')
-          return
-        }
-
-        const { data } = await supabase
-          .from('symptoms')
-          .select('*')
-          .eq('user_id', user?.id)
-          .order('date', { ascending: false })
-
-        symptomsData = data || []
-      }
-
-      if (!symptomsData || symptomsData.length === 0) {
-        setSummary('No symptom data available for doctor visit preparation. Please log some symptoms first.')
-        setHasData(false)
-        return
-      }
-
-      const response = await fetch('/api/doctor-prep', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ symptoms: symptomsData }),
-      })
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch summary')
-      }
-
-      const data = await response.json()
-      setSummary(data.summary)
-      setHasData(data.hasData)
-    } catch (err) {
-      setError('Failed to generate doctor visit preparation')
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
+  // Built here in the browser: the data isn't sent to any server
+  const result = useMemo(() => getDoctorVisitSummary(symptoms, today), [symptoms, today])
+  const summary = 'text' in result ? result.text : null
+  const hasData = 'text' in result ? result.hasData : false
+  const error = loadError ?? ('error' in result ? 'Failed to generate doctor visit preparation' : null)
 
   const copyToClipboard = () => {
     if (summary) {
@@ -94,7 +42,7 @@ export default function DoctorPrepPage() {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `doctor-visit-prep-${new Date().toISOString().split('T')[0]}.txt`
+      a.download = `doctor-visit-prep-${today}.txt`
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
@@ -118,8 +66,8 @@ export default function DoctorPrepPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Doctor Visit Prep</h1>
         <p className="text-gray-600 mt-2">Generate a summary to share with your healthcare professional</p>
-        {isDemo && (
-          <Badge variant="secondary" className="mt-2">Demo Mode</Badge>
+        {isDeviceMode && (
+          <Badge variant="secondary" className="mt-2">Saved on this device</Badge>
         )}
       </div>
 
@@ -135,7 +83,7 @@ export default function DoctorPrepPage() {
             <p className="text-gray-500 mb-4">
               Not enough data to generate a doctor visit summary. Please log more symptoms first.
             </p>
-            <Button onClick={() => window.location.href = '/add'}>
+            <Button onClick={() => router.push('/add')}>
               Log a Symptom
             </Button>
           </CardContent>
@@ -198,7 +146,7 @@ export default function DoctorPrepPage() {
               <CardHeader>
                 <CardTitle>Export Summary</CardTitle>
                 <CardDescription>
-                  Choose how you'd like to export your doctor visit preparation summary
+                  Choose how you&apos;d like to export your doctor visit preparation summary
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -218,7 +166,7 @@ export default function DoctorPrepPage() {
                     <li>• Bring a printed copy or have it accessible on your phone</li>
                     <li>• Be prepared to discuss any patterns or concerns</li>
                     <li>• Take notes during your appointment</li>
-                    <li>• Ask questions about anything you don't understand</li>
+                    <li>• Ask questions about anything you don&apos;t understand</li>
                   </ul>
                 </div>
               </CardContent>

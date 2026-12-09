@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState, useRef } from 'react'
+import { useMemo, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { useAuth } from '@/contexts/AuthContext'
-import { useDemoAuth } from '@/contexts/DemoAuthContext'
+import { useRequireAuth } from '@/contexts/AuthContext'
+import { useDeviceStorage } from '@/contexts/DeviceStorageContext'
+import { useSymptoms } from '@/hooks/useSymptoms'
 import { supabase } from '@/lib/supabase'
 import { Symptom, SymptomFormData } from '@/types/symptom'
 import { Button } from '@/components/ui/button'
@@ -11,21 +12,22 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { exportToCSV, downloadCSV, parseCSV, validateCSVStructure } from '@/lib/csvUtils'
+import { toSymptomRow } from '@/lib/symptomRows'
+import { sortNewestFirst, sortOldestFirst, todayLocalISO } from '@/lib/dateUtils'
 
 export const dynamic = 'force-dynamic'
 
 export default function HistoryPage() {
-  const { user, isDemo } = useAuth()
-  const demoAuth = useDemoAuth()
+  const { user, isDeviceMode, ready } = useRequireAuth()
+  const device = useDeviceStorage()
   const router = useRouter()
-  const [symptoms, setSymptoms] = useState<Symptom[]>([])
-  const [filteredSymptoms, setFilteredSymptoms] = useState<Symptom[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const { symptoms, loading, error: loadError, reload } = useSymptoms(ready)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const error = actionError ?? loadError
   const [searchTerm, setSearchTerm] = useState('')
   const [filterSymptom, setFilterSymptom] = useState('all')
   const [filterDate, setFilterDate] = useState('')
@@ -39,48 +41,17 @@ export default function HistoryPage() {
   const [importing, setImporting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    if (user || isDemo) {
-      fetchSymptoms()
-    }
-  }, [user, isDemo])
-
-  useEffect(() => {
-    filterAndSortSymptoms()
-  }, [symptoms, searchTerm, filterSymptom, filterDate, sortBy])
-
-  const fetchSymptoms = async () => {
-    try {
-      setLoading(true)
-      
-      if (isDemo) {
-        setSymptoms(demoAuth.getSymptoms() as any[])
-      } else if (supabase) {
-        const { data, error } = await supabase
-          .from('symptoms')
-          .select('*')
-          .order('date', { ascending: false })
-
-        if (error) throw error
-        setSymptoms(data || [])
-      }
-    } catch (err) {
-      setError('Failed to load symptoms')
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const filterAndSortSymptoms = () => {
+  // Worked out from the loaded entries and the filters on each render
+  const filteredSymptoms = useMemo(() => {
     let filtered = [...symptoms]
 
     // Search
     if (searchTerm) {
+      const term = searchTerm.toLowerCase()
       filtered = filtered.filter(s =>
-        s.symptom.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (s.notes && s.notes.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (s.medication && s.medication.toLowerCase().includes(searchTerm.toLowerCase()))
+        s.symptom.toLowerCase().includes(term) ||
+        (s.notes && s.notes.toLowerCase().includes(term)) ||
+        (s.medication && s.medication.toLowerCase().includes(term))
       )
     }
 
@@ -97,10 +68,10 @@ export default function HistoryPage() {
     // Sort
     switch (sortBy) {
       case 'date-desc':
-        filtered.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+        filtered = sortNewestFirst(filtered)
         break
       case 'date-asc':
-        filtered.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+        filtered = sortOldestFirst(filtered)
         break
       case 'severity-desc':
         filtered.sort((a, b) => b.severity - a.severity)
@@ -110,29 +81,34 @@ export default function HistoryPage() {
         break
     }
 
-    setFilteredSymptoms(filtered)
-  }
+    return filtered
+  }, [symptoms, searchTerm, filterSymptom, filterDate, sortBy])
 
   const handleDelete = async () => {
     if (!selectedSymptom) return
 
     try {
-      if (isDemo) {
-        await demoAuth.removeSymptom(selectedSymptom.id)
+      if (isDeviceMode) {
+        const removed = await device.removeSymptom(selectedSymptom.id)
+        if (!removed) throw new Error('Symptom not found')
       } else if (supabase) {
+        // Filter by owner as well as id, so a misconfigured database policy
+        // can never let one user delete another user's entry
         const { error } = await supabase
           .from('symptoms')
           .delete()
           .eq('id', selectedSymptom.id)
+          .eq('user_id', user?.id)
 
         if (error) throw error
       }
 
-      setSymptoms(symptoms.filter(s => s.id !== selectedSymptom.id))
+      setActionError(null)
       setDeleteDialogOpen(false)
       setSelectedSymptom(null)
+      reload()
     } catch (err) {
-      setError('Failed to delete symptom')
+      setActionError('Failed to delete symptom')
       console.error(err)
     }
   }
@@ -146,10 +122,10 @@ export default function HistoryPage() {
   const handleExport = () => {
     try {
       const csv = exportToCSV(filteredSymptoms)
-      const filename = `symptoms-export-${new Date().toISOString().split('T')[0]}.csv`
+      const filename = `symptoms-export-${todayLocalISO()}.csv`
       downloadCSV(csv, filename)
     } catch (err) {
-      setError('Failed to export data')
+      setActionError('Failed to export data')
       console.error(err)
     }
   }
@@ -158,7 +134,7 @@ export default function HistoryPage() {
     const file = event.target.files?.[0]
     if (!file) return
 
-    if (!user && !isDemo) {
+    if (!user && !isDeviceMode) {
       setImportErrors(['You must be logged in to import symptoms'])
       return
     }
@@ -192,17 +168,14 @@ export default function HistoryPage() {
       }
 
       // Import to database
-      if (isDemo) {
-        // Demo mode import
+      if (isDeviceMode) {
+        // On-device import
         for (const row of data) {
-          await demoAuth.addSymptom({
-            ...row,
-            user_id: demoAuth.user?.id || '',
-          })
+          await device.addSymptom(row)
         }
         setImportSuccess(true)
         setImportDialogOpen(false)
-        fetchSymptoms()
+        reload()
       } else {
         if (!supabase) {
           setImportErrors(['Supabase not configured'])
@@ -210,35 +183,24 @@ export default function HistoryPage() {
           return
         }
 
-        const supabaseClient = supabase
-        const importPromises = data.map(async (row: SymptomFormData) => {
-          const { error } = await supabaseClient.from('symptoms').insert({
-            user_id: user?.id,
-            date: row.date,
-            symptom: row.symptom,
-            severity: row.severity,
-            notes: row.notes || null,
-            medication: row.medication || null,
-            dosage: row.dosage || null,
-            time_of_day: row.time_of_day || null,
-            sleep_hours: row.sleep_hours || null,
-            mood: row.mood || null,
-            weather: row.weather || null,
-            location: row.location || null,
-            meals: row.meals || null,
-          })
-          return error
-        })
+        if (!user) {
+          setImportErrors(['You must be signed in to import symptoms'])
+          return
+        }
 
-        const importResults = await Promise.all(importPromises)
-        const failedImports = importResults.filter(r => r !== null)
+        // One insert for the whole file: it either all goes in or none of it does,
+        // so a failure never leaves a half-imported file (and duplicates on retry)
+        const rows = data.map((row: SymptomFormData) => toSymptomRow(row, user.id))
 
-        if (failedImports.length > 0) {
-          setImportErrors([`Failed to import ${failedImports.length} records`])
+        const { error: insertError } = await supabase.from('symptoms').insert(rows)
+
+        if (insertError) {
+          console.error(insertError)
+          setImportErrors(prev => [...prev, `Import failed, so no records were added: ${insertError.message}`])
         } else {
           setImportSuccess(true)
           setImportDialogOpen(false)
-          fetchSymptoms()
+          reload()
         }
       }
     } catch (err) {
@@ -271,8 +233,8 @@ export default function HistoryPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Symptom History</h1>
         <p className="text-gray-600 mt-2">View and manage your symptom records</p>
-        {isDemo && (
-          <Badge variant="secondary" className="mt-2">Demo Mode</Badge>
+        {isDeviceMode && (
+          <Badge variant="secondary" className="mt-2">Saved on this device</Badge>
         )}
       </div>
 
@@ -385,7 +347,7 @@ export default function HistoryPage() {
                       {symptom.time_of_day && (
                         <span>🕐 {symptom.time_of_day}</span>
                       )}
-                      {symptom.sleep_hours && (
+                      {symptom.sleep_hours != null && (
                         <span>😴 {symptom.sleep_hours}h sleep</span>
                       )}
                       {symptom.mood && (

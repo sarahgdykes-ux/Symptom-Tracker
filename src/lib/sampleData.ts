@@ -1,6 +1,9 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { SymptomFormData } from '@/types/symptom'
+import { formatLocalDate } from '@/lib/dateUtils'
+import { toSymptomRow } from '@/lib/symptomRows'
 
-export function generateSampleSymptoms(userId: string): SymptomFormData[] {
+export function generateSampleSymptoms(): SymptomFormData[] {
   const today = new Date()
   const symptoms: SymptomFormData[] = []
   
@@ -26,7 +29,7 @@ export function generateSampleSymptoms(userId: string): SymptomFormData[] {
   for (let i = 0; i < 30; i++) {
     const date = new Date(today)
     date.setDate(date.getDate() - i)
-    const dateStr = date.toISOString().split('T')[0]
+    const dateStr = formatLocalDate(date)
 
     // Generate 1-3 symptoms per day
     const dailySymptomCount = Math.floor(Math.random() * 3) + 1
@@ -59,34 +62,15 @@ export function generateSampleSymptoms(userId: string): SymptomFormData[] {
   return symptoms
 }
 
-export async function insertSampleData(userId: string, supabase: any) {
-  const sampleSymptoms = generateSampleSymptoms(userId)
+// Call with the signed-in user's Supabase client so row-level security applies
+export async function insertSampleData(userId: string, supabase: SupabaseClient) {
+  const sampleSymptoms = generateSampleSymptoms()
   
-  const insertPromises = sampleSymptoms.map(async (symptom) => {
-    const { error } = await supabase.from('symptoms').insert({
-      user_id: userId,
-      date: symptom.date,
-      symptom: symptom.symptom,
-      severity: symptom.severity,
-      notes: symptom.notes || null,
-      medication: symptom.medication || null,
-      dosage: symptom.dosage || null,
-      time_of_day: symptom.time_of_day || null,
-      sleep_hours: symptom.sleep_hours || null,
-      mood: symptom.mood || null,
-      weather: symptom.weather || null,
-      location: symptom.location || null,
-      meals: symptom.meals || null,
-    })
-    return error
-  })
+  // One insert for the whole batch, so it either all goes in or none of it does
+  const rows = sampleSymptoms.map(symptom => toSymptomRow(symptom, userId))
 
-  const results = await Promise.all(insertPromises)
-  const failedInserts = results.filter(r => r !== null)
-  
-  return {
-    total: sampleSymptoms.length,
-    successful: sampleSymptoms.length - failedInserts.length,
-    failed: failedInserts.length,
-  }
+  const { error } = await supabase.from('symptoms').insert(rows)
+  if (error) throw error
+
+  return { total: rows.length }
 }

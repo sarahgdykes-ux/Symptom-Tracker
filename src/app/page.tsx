@@ -1,11 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
-import { useDemoAuth } from '@/contexts/DemoAuthContext'
+import { useDeviceStorage } from '@/contexts/DeviceStorageContext'
+import { useSymptoms } from '@/hooks/useSymptoms'
 import { supabase } from '@/lib/supabase'
-import { Symptom } from '@/types/symptom'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -14,62 +14,37 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 export const dynamic = 'force-dynamic'
 
 export default function LandingPage() {
-  const { user, isDemo, enableDemoMode } = useAuth()
-  const demoAuth = useDemoAuth()
+  const { user, isDeviceMode, enableDeviceMode, loading: authLoading } = useAuth()
+  const device = useDeviceStorage()
   const router = useRouter()
-  const [symptoms, setSymptoms] = useState<Symptom[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [sampleDataError, setSampleDataError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (user || (isDemo && demoAuth.user)) {
-      // User is logged in, redirect to dashboard
-      fetchSymptoms()
-    } else {
-      setLoading(false)
-    }
-  }, [user, isDemo, demoAuth.user])
+  const signedIn = !!user || (isDeviceMode && !!device.user)
+  // Loads every entry so the totals are real; only the first 5 are listed
+  const { symptoms, loading, error: loadError, reload } = useSymptoms(!authLoading && signedIn)
+  const error = sampleDataError ?? loadError
 
-  const fetchSymptoms = async () => {
-    try {
-      setLoading(true)
-      
-      if (isDemo) {
-        setSymptoms(demoAuth.getSymptoms() as any[])
-      } else if (supabase) {
-        const { data, error } = await supabase
-          .from('symptoms')
-          .select('*')
-          .order('date', { ascending: false })
-          .limit(5)
+  // Account storage is only offered once Supabase is configured
+  const accountStorageAvailable = !!supabase
 
-        if (error) throw error
-        setSymptoms(data || [])
-      }
-    } catch (err) {
-      setError('Failed to load symptoms')
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleDemoMode = () => {
-    enableDemoMode()
-    // Will redirect to signup page
+  // Chooses on-device storage and opens the dashboard
+  const handleUseOnDevice = () => {
+    enableDeviceMode()
   }
 
   const handleLoadSampleData = async () => {
     try {
-      await demoAuth.loadSampleData()
-      fetchSymptoms()
+      setSampleDataError(null)
+      await device.loadSampleData()
+      reload()
     } catch (err) {
-      setError('Failed to load sample data')
+      setSampleDataError('Failed to load sample data')
       console.error(err)
     }
   }
 
-  if (loading) {
+  // Signed-out visitors see the landing page as soon as sign-in state is known
+  if (authLoading || (signedIn && loading)) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
@@ -81,7 +56,7 @@ export default function LandingPage() {
   }
 
   // If user is logged in, show dashboard
-  if (user || (isDemo && demoAuth.user)) {
+  if (signedIn) {
     const recentSymptoms = symptoms.slice(0, 5)
     const totalSymptoms = symptoms.length
     const uniqueSymptoms = [...new Set(symptoms.map(s => s.symptom))].length
@@ -92,8 +67,8 @@ export default function LandingPage() {
           <div>
             <h1 className="text-3xl font-bold text-gray-900">Welcome back</h1>
             <p className="text-gray-600 mt-2">Track your symptoms and identify patterns</p>
-            {isDemo && (
-              <Badge variant="secondary" className="mt-2">Demo Mode</Badge>
+            {isDeviceMode && (
+              <Badge variant="secondary" className="mt-2">Saved on this device</Badge>
             )}
           </div>
           <Button onClick={() => router.push('/add')}>
@@ -158,7 +133,7 @@ export default function LandingPage() {
                     <Button onClick={() => router.push('/add')}>
                       Add your first symptom
                     </Button>
-                    {isDemo && (
+                    {isDeviceMode && (
                       <Button onClick={handleLoadSampleData} variant="outline">
                         Load sample data
                       </Button>
@@ -221,8 +196,8 @@ export default function LandingPage() {
               <div className="flex items-start space-x-3">
                 <div className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold text-sm">3</div>
                 <div>
-                  <h4 className="font-medium">Get AI insights</h4>
-                  <p className="text-sm text-gray-600">Use AI-powered pattern detection to discover trends in your data</p>
+                  <h4 className="font-medium">See pattern insights</h4>
+                  <p className="text-sm text-gray-600">Automatic summaries of trends in your entries. These are observations, not a diagnosis</p>
                 </div>
               </div>
               <div className="flex items-start space-x-3">
@@ -248,66 +223,71 @@ export default function LandingPage() {
           <p className="text-xl text-gray-600">Track your health, identify patterns, prepare for doctor visits</p>
         </div>
 
+        <p className="text-center text-gray-700 mb-6">Choose where your symptom entries are saved. You can use either option without the other.</p>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {/* Demo Mode Card */}
+          {/* On this device: entries live only in this browser's storage */}
           <Card className="border-2 border-blue-200 hover:border-blue-400 transition-colors">
             <CardHeader>
-              <CardTitle className="text-2xl">🎮 Try Demo Mode</CardTitle>
+              <CardTitle className="text-2xl">📱 Keep it on this device</CardTitle>
               <CardDescription>
-                Experience the full application without any setup. Perfect for testing and exploration.
+                No account needed. Entries are saved in this browser only.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <ul className="space-y-2 text-sm text-gray-600">
-                <li>✅ No account required</li>
-                <li>✅ Works offline (local storage)</li>
-                <li>✅ Full feature access</li>
-                <li>✅ Sample data available</li>
-                <li>✅ Data stays on your device</li>
+                <li>✅ Nothing is sent to a server, including insights and doctor summaries</li>
+                <li>✅ Works without an account</li>
+                <li>⚠️ Not available on your other devices</li>
+                <li>⚠️ Clearing your browser data deletes your entries; export a CSV to keep a copy</li>
+                <li>⚠️ Anyone using this browser can see them, so avoid shared computers</li>
               </ul>
-              <Button onClick={handleDemoMode} className="w-full" size="lg">
-                Start Demo Mode
+              <Button onClick={handleUseOnDevice} className="w-full" size="lg">
+                Use on this device
               </Button>
-              <p className="text-xs text-gray-500 text-center">
-                Your data will be stored locally in your browser
-              </p>
             </CardContent>
           </Card>
 
-          {/* Real App Card */}
+          {/* Account: entries saved in the Supabase database */}
           <Card className="border-2 border-green-200 hover:border-green-400 transition-colors">
             <CardHeader>
-              <CardTitle className="text-2xl">🔐 Use Real App</CardTitle>
+              <CardTitle className="text-2xl">☁️ Save to my account</CardTitle>
               <CardDescription>
-                Create an account to securely store your data in the cloud with Supabase.
+                Entries are saved in a database linked to your account.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <ul className="space-y-2 text-sm text-gray-600">
-                <li>✅ Secure cloud storage</li>
-                <li>✅ Access from any device</li>
-                <li>✅ Data backup & sync</li>
-                <li>✅ Multi-device support</li>
-                <li>✅ Enterprise-grade security</li>
+                <li>✅ Sign in from any device to see your entries</li>
+                <li>✅ Each account can only read its own entries</li>
+                <li>⚠️ Your entries are stored on the database server</li>
               </ul>
-              <div className="space-y-2">
-                <Button onClick={() => router.push('/auth/signup')} className="w-full" size="lg">
-                  Create Account
-                </Button>
-                <Button onClick={() => router.push('/auth/login')} variant="outline" className="w-full" size="lg">
-                  Sign In
-                </Button>
-              </div>
-              <p className="text-xs text-gray-500 text-center">
-                Requires Supabase configuration
-              </p>
+              {accountStorageAvailable ? (
+                <div className="space-y-2">
+                  <Button onClick={() => router.push('/auth/signup')} className="w-full" size="lg">
+                    Create Account
+                  </Button>
+                  <Button onClick={() => router.push('/auth/login')} variant="outline" className="w-full" size="lg">
+                    Sign In
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Button className="w-full" size="lg" disabled>
+                    Create Account
+                  </Button>
+                  <p className="text-xs text-gray-500 text-center">
+                    Account storage isn&apos;t set up yet. See SETUP.md to connect a database.
+                  </p>
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
 
         <div className="mt-12 text-center">
           <p className="text-gray-500 text-sm">
-            Built with Next.js, TypeScript, and Supabase • Your data is private and secure
+            Built with Next.js, TypeScript, and Supabase
           </p>
         </div>
       </div>

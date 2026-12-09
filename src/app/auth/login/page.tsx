@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/contexts/AuthContext'
@@ -17,7 +17,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const { signIn, isDemo } = useAuth()
+  const { signIn, isDeviceMode } = useAuth()
   const router = useRouter()
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -35,8 +35,12 @@ export default function LoginPage() {
     }
   }
 
-  if (isDemo) {
-    router.push('/')
+  // Using on-device storage: there's no account to sign in to
+  useEffect(() => {
+    if (isDeviceMode) router.replace('/')
+  }, [isDeviceMode, router])
+
+  if (isDeviceMode) {
     return null
   }
 
@@ -84,7 +88,7 @@ export default function LoginPage() {
               {loading ? 'Signing in...' : 'Sign In'}
             </Button>
             <p className="text-sm text-center text-gray-600">
-              Don't have an account?{' '}
+              Don&apos;t have an account?{' '}
               <Link href="/auth/signup" className="text-blue-600 hover:underline">
                 Sign up
               </Link>

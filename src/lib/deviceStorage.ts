@@ -1,16 +1,40 @@
-// Demo mode utilities for local storage based testing
+// On-device storage: symptom entries kept in this browser's localStorage.
+//
+// The storage keys below still say "demo" because this feature began as a demo
+// mode. Don't rename them: entries people have already saved live under these keys.
 
-const DEMO_MODE_KEY = 'symptom_tracker_demo_mode'
-const DEMO_USER_KEY = 'symptom_tracker_demo_user'
-const DEMO_SYMPTOMS_KEY = 'symptom_tracker_demo_symptoms'
+import { formatLocalDate } from '@/lib/dateUtils'
 
-export interface DemoUser {
+const DEVICE_MODE_KEY = 'symptom_tracker_demo_mode'
+export const DEVICE_USER_KEY = 'symptom_tracker_demo_user'
+const DEVICE_SYMPTOMS_KEY = 'symptom_tracker_demo_symptoms'
+
+// Fired on the window whenever on-device mode or user changes, so React can
+// subscribe with useSyncExternalStore. (The browser's own "storage" event only
+// fires in other tabs.)
+export const DEVICE_CHANGE_EVENT = 'symptom-tracker-device-change'
+
+function notifyDeviceChange(): void {
+  window.dispatchEvent(new Event(DEVICE_CHANGE_EVENT))
+}
+
+/** Subscribe to on-device mode changes from this tab and other tabs. */
+export function subscribeToDeviceChanges(onChange: () => void): () => void {
+  window.addEventListener(DEVICE_CHANGE_EVENT, onChange)
+  window.addEventListener('storage', onChange)
+  return () => {
+    window.removeEventListener(DEVICE_CHANGE_EVENT, onChange)
+    window.removeEventListener('storage', onChange)
+  }
+}
+
+export interface DeviceUser {
   id: string
   email: string
   name: string
 }
 
-export interface DemoSymptom {
+export interface DeviceSymptom {
   id: string
   user_id: string
   date: string
@@ -29,58 +53,60 @@ export interface DemoSymptom {
   updated_at: string
 }
 
-export function isDemoMode(): boolean {
+export function isDeviceModeOn(): boolean {
   if (typeof window === 'undefined') return false
-  return localStorage.getItem(DEMO_MODE_KEY) === 'true'
+  return localStorage.getItem(DEVICE_MODE_KEY) === 'true'
 }
 
-export function setDemoMode(enabled: boolean): void {
+export function setDeviceModeOn(enabled: boolean): void {
   if (typeof window === 'undefined') return
-  localStorage.setItem(DEMO_MODE_KEY, enabled.toString())
+  localStorage.setItem(DEVICE_MODE_KEY, enabled.toString())
+  notifyDeviceChange()
 }
 
-export function getDemoUser(): DemoUser | null {
+export function getDeviceUser(): DeviceUser | null {
   if (typeof window === 'undefined') return null
-  const user = localStorage.getItem(DEMO_USER_KEY)
-  return user ? JSON.parse(user) : null
+  return readJSON<DeviceUser | null>(DEVICE_USER_KEY, null)
 }
 
-export function setDemoUser(user: DemoUser): void {
+export function setDeviceUser(user: DeviceUser): void {
   if (typeof window === 'undefined') return
-  localStorage.setItem(DEMO_USER_KEY, JSON.stringify(user))
+  localStorage.setItem(DEVICE_USER_KEY, JSON.stringify(user))
+  notifyDeviceChange()
 }
 
-export function clearDemoUser(): void {
+export function clearDeviceUser(): void {
   if (typeof window === 'undefined') return
-  localStorage.removeItem(DEMO_USER_KEY)
+  localStorage.removeItem(DEVICE_USER_KEY)
+  notifyDeviceChange()
 }
 
-export function getDemoSymptoms(): DemoSymptom[] {
+export function getStoredDeviceSymptoms(): DeviceSymptom[] {
   if (typeof window === 'undefined') return []
-  const symptoms = localStorage.getItem(DEMO_SYMPTOMS_KEY)
-  return symptoms ? JSON.parse(symptoms) : []
+  const symptoms = readJSON<DeviceSymptom[]>(DEVICE_SYMPTOMS_KEY, [])
+  return Array.isArray(symptoms) ? symptoms : []
 }
 
-export function setDemoSymptoms(symptoms: DemoSymptom[]): void {
+export function setStoredDeviceSymptoms(symptoms: DeviceSymptom[]): void {
   if (typeof window === 'undefined') return
-  localStorage.setItem(DEMO_SYMPTOMS_KEY, JSON.stringify(symptoms))
+  localStorage.setItem(DEVICE_SYMPTOMS_KEY, JSON.stringify(symptoms))
 }
 
-export function addDemoSymptom(symptom: Omit<DemoSymptom, 'id' | 'created_at' | 'updated_at'>): DemoSymptom {
-  const symptoms = getDemoSymptoms()
-  const newSymptom: DemoSymptom = {
+export function addDeviceSymptom(symptom: Omit<DeviceSymptom, 'id' | 'created_at' | 'updated_at'>): DeviceSymptom {
+  const symptoms = getStoredDeviceSymptoms()
+  const newSymptom: DeviceSymptom = {
     ...symptom,
     id: generateId(),
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }
   symptoms.push(newSymptom)
-  setDemoSymptoms(symptoms)
+  setStoredDeviceSymptoms(symptoms)
   return newSymptom
 }
 
-export function updateDemoSymptom(id: string, updates: Partial<DemoSymptom>): DemoSymptom | null {
-  const symptoms = getDemoSymptoms()
+export function updateDeviceSymptom(id: string, updates: Partial<DeviceSymptom>): DeviceSymptom | null {
+  const symptoms = getStoredDeviceSymptoms()
   const index = symptoms.findIndex(s => s.id === id)
   if (index === -1) return null
   
@@ -89,20 +115,20 @@ export function updateDemoSymptom(id: string, updates: Partial<DemoSymptom>): De
     ...updates,
     updated_at: new Date().toISOString(),
   }
-  setDemoSymptoms(symptoms)
+  setStoredDeviceSymptoms(symptoms)
   return symptoms[index]
 }
 
-export function deleteDemoSymptom(id: string): boolean {
-  const symptoms = getDemoSymptoms()
+export function deleteDeviceSymptom(id: string): boolean {
+  const symptoms = getStoredDeviceSymptoms()
   const filtered = symptoms.filter(s => s.id !== id)
   if (filtered.length === symptoms.length) return false
-  setDemoSymptoms(filtered)
+  setStoredDeviceSymptoms(filtered)
   return true
 }
 
-export function generateDemoSymptoms(userId: string): DemoSymptom[] {
-  const symptoms: DemoSymptom[] = []
+export function generateDeviceSampleSymptoms(userId: string): DeviceSymptom[] {
+  const symptoms: DeviceSymptom[] = []
   const today = new Date()
   
   const sampleSymptoms = [
@@ -124,7 +150,7 @@ export function generateDemoSymptoms(userId: string): DemoSymptom[] {
   for (let i = 0; i < 30; i++) {
     const date = new Date(today)
     date.setDate(date.getDate() - i)
-    const dateStr = date.toISOString().split('T')[0]
+    const dateStr = formatLocalDate(date)
 
     // Generate 1-3 symptoms per day
     const dailySymptomCount = Math.floor(Math.random() * 3) + 1
@@ -161,13 +187,27 @@ export function generateDemoSymptoms(userId: string): DemoSymptom[] {
   return symptoms
 }
 
+// Stored data can be missing or corrupted (e.g. edited by hand); never let that crash the app.
+function readJSON<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
 function generateId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
   return Math.random().toString(36).substring(2) + Date.now().toString(36)
 }
 
-export function clearDemoData(): void {
+export function clearDeviceStorage(): void {
   if (typeof window === 'undefined') return
-  localStorage.removeItem(DEMO_USER_KEY)
-  localStorage.removeItem(DEMO_SYMPTOMS_KEY)
-  localStorage.removeItem(DEMO_MODE_KEY)
+  localStorage.removeItem(DEVICE_USER_KEY)
+  localStorage.removeItem(DEVICE_SYMPTOMS_KEY)
+  localStorage.removeItem(DEVICE_MODE_KEY)
+  notifyDeviceChange()
 }

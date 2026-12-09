@@ -1,10 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useAuth } from '@/contexts/AuthContext'
-import { useDemoAuth } from '@/contexts/DemoAuthContext'
-import { supabase } from '@/lib/supabase'
-import { Symptom } from '@/types/symptom'
+import { useMemo } from 'react'
+import { useRequireAuth } from '@/contexts/AuthContext'
+import { useSymptoms } from '@/hooks/useSymptoms'
+import { formatLocalDate, parseLocalDate, sortOldestFirst } from '@/lib/dateUtils'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -15,41 +14,10 @@ export const dynamic = 'force-dynamic'
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16']
 
 export default function InsightsPage() {
-  const { user, isDemo } = useAuth()
-  const demoAuth = useDemoAuth()
-  const [symptoms, setSymptoms] = useState<Symptom[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (user || isDemo) {
-      fetchSymptoms()
-    }
-  }, [user, isDemo])
-
-  const fetchSymptoms = async () => {
-    try {
-      setLoading(true)
-      
-      if (isDemo) {
-        const demoSymptoms = useDemoAuth().getSymptoms()
-        setSymptoms(demoSymptoms as any[])
-      } else if (supabase) {
-        const { data, error } = await supabase
-          .from('symptoms')
-          .select('*')
-          .order('date', { ascending: true })
-
-        if (error) throw error
-        setSymptoms(data || [])
-      }
-    } catch (err) {
-      setError('Failed to load symptoms')
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
+  const { ready } = useRequireAuth()
+  const { symptoms: newestFirst, loading, error } = useSymptoms(ready)
+  // Charts read left to right, so oldest first
+  const symptoms = useMemo(() => sortOldestFirst(newestFirst), [newestFirst])
 
   // Calculate symptom frequency
   const getSymptomFrequency = () => {
@@ -107,15 +75,15 @@ export default function InsightsPage() {
   const getWeeklyPatterns = () => {
     const weeklyData: Record<string, number> = {}
     symptoms.forEach(s => {
-      const date = new Date(s.date)
+      const date = parseLocalDate(s.date)
       const weekStart = new Date(date)
       weekStart.setDate(date.getDate() - date.getDay())
-      const weekKey = weekStart.toISOString().split('T')[0]
+      const weekKey = formatLocalDate(weekStart)
       weeklyData[weekKey] = (weeklyData[weekKey] || 0) + 1
     })
     return Object.entries(weeklyData)
       .map(([week, count]) => ({ week, count }))
-      .sort((a, b) => new Date(a.week).getTime() - new Date(b.week).getTime())
+      .sort((a, b) => a.week.localeCompare(b.week))
   }
 
   const symptomFrequency = getSymptomFrequency()
@@ -349,10 +317,10 @@ export default function InsightsPage() {
                   <h4 className="font-semibold text-gray-900 mb-2">Key Insights</h4>
                   <ul className="space-y-2 text-sm text-gray-700">
                     <li>• You have logged {symptoms.length} symptoms across {symptomFrequency.length} different types</li>
-                    <li>• Your most frequent symptom is "{symptomFrequency[0]?.name}" with {symptomFrequency[0]?.count} occurrences</li>
-                    <li>• The symptom with highest average severity is "{averageSeverityBySymptom[0]?.name}" at {averageSeverityBySymptom[0]?.average}/5</li>
+                    <li>• Your most frequent symptom is &ldquo;{symptomFrequency[0]?.name}&rdquo; with {symptomFrequency[0]?.count} occurrences</li>
+                    <li>• The symptom with highest average severity is &ldquo;{averageSeverityBySymptom[0]?.name}&rdquo; at {averageSeverityBySymptom[0]?.average}/5</li>
                     {timeOfDayPatterns.length > 0 && (
-                      <li>• Symptoms are most commonly reported in the "{timeOfDayPatterns[0]?.name}"</li>
+                      <li>• Symptoms are most commonly reported in the &ldquo;{timeOfDayPatterns[0]?.name}&rdquo;</li>
                     )}
                   </ul>
                 </div>

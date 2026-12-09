@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useAuth } from '@/contexts/AuthContext'
-import { useDemoAuth } from '@/contexts/DemoAuthContext'
-import { supabase } from '@/lib/supabase'
+import { useMemo } from 'react'
+import { useRouter } from 'next/navigation'
+import { useRequireAuth } from '@/contexts/AuthContext'
+import { useSymptoms } from '@/hooks/useSymptoms'
+import { getPatternInsights } from '@/lib/analysis'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -12,73 +13,15 @@ import { Badge } from '@/components/ui/badge'
 export const dynamic = 'force-dynamic'
 
 export default function PatternsPage() {
-  const { user, isDemo } = useAuth()
-  const demoAuth = useDemoAuth()
-  const [insights, setInsights] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [hasData, setHasData] = useState(true)
+  const { isDeviceMode, ready } = useRequireAuth()
+  const router = useRouter()
+  const { symptoms, loading, error: loadError, reload } = useSymptoms(ready)
 
-  useEffect(() => {
-    if (user || isDemo) {
-      fetchInsights()
-    }
-  }, [user, isDemo])
-
-  const fetchInsights = async () => {
-    try {
-      setLoading(true)
-      setError(null)
-
-      let symptomsData
-
-      if (isDemo) {
-        symptomsData = demoAuth.getSymptoms()
-      } else {
-        // For real app, we'll use the API route with the symptoms data
-        if (!supabase) {
-          setError('Supabase not configured')
-          return
-        }
-
-        const { data } = await supabase
-          .from('symptoms')
-          .select('*')
-          .eq('user_id', user?.id)
-          .order('date', { ascending: false })
-
-        symptomsData = data || []
-      }
-
-      if (!symptomsData || symptomsData.length === 0) {
-        setInsights('No symptom data available for analysis. Please log some symptoms first.')
-        setHasData(false)
-        return
-      }
-
-      // Call the API with symptoms data directly
-      const response = await fetch('/api/ai-insights', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ symptoms: symptomsData }),
-      })
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch insights')
-      }
-
-      const data = await response.json()
-      setInsights(data.insights)
-      setHasData(data.hasData)
-    } catch (err) {
-      setError('Failed to generate pattern insights')
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
+  // Analysed here in the browser: the data isn't sent to any server
+  const result = useMemo(() => getPatternInsights(symptoms), [symptoms])
+  const insights = 'text' in result ? result.text : null
+  const hasData = 'text' in result ? result.hasData : false
+  const error = loadError ?? ('error' in result ? 'Failed to generate pattern insights' : null)
 
   if (loading) {
     return (
@@ -95,9 +38,9 @@ export default function PatternsPage() {
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Pattern Insights</h1>
-        <p className="text-gray-600 mt-2">AI-powered analysis of your symptom patterns</p>
-        {isDemo && (
-          <Badge variant="secondary" className="mt-2">Demo Mode</Badge>
+        <p className="text-gray-600 mt-2">Automatic analysis of patterns in your logged symptoms</p>
+        {isDeviceMode && (
+          <Badge variant="secondary" className="mt-2">Saved on this device</Badge>
         )}
       </div>
 
@@ -111,9 +54,9 @@ export default function PatternsPage() {
         <Card>
           <CardContent className="text-center py-12">
             <p className="text-gray-500 mb-4">
-              Not enough data to generate pattern insights. Please log more symptoms to enable AI analysis.
+              Not enough data to generate pattern insights. Please log more symptoms first.
             </p>
-            <Button onClick={() => window.location.href = '/add'}>
+            <Button onClick={() => router.push('/add')}>
               Log a Symptom
             </Button>
           </CardContent>
@@ -123,7 +66,7 @@ export default function PatternsPage() {
           <CardHeader>
             <CardTitle>Your Pattern Analysis</CardTitle>
             <CardDescription>
-              Based on your logged symptom data, here are the patterns we've identified:
+              Based on your logged symptom data, here are the patterns we&apos;ve identified:
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -146,10 +89,10 @@ export default function PatternsPage() {
             </div>
 
             <div className="mt-6 flex gap-4">
-              <Button onClick={fetchInsights} variant="outline">
+              <Button onClick={reload} variant="outline">
                 Refresh Analysis
               </Button>
-              <Button onClick={() => window.location.href = '/doctor-prep'}>
+              <Button onClick={() => router.push('/doctor-prep')}>
                 Generate Doctor Visit Prep
               </Button>
             </div>

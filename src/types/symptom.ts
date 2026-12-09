@@ -32,13 +32,20 @@ export interface SymptomFormData {
   meals?: string
 }
 
+// Balanced 1-5 scale: the middle value (and the form default) is Moderate
 export const SEVERITY_LEVELS = [
-  { value: 1, label: 'Mild' },
-  { value: 2, label: 'Moderate' },
-  { value: 3, label: 'Severe' },
-  { value: 4, label: 'Very severe' },
+  { value: 1, label: 'Very mild' },
+  { value: 2, label: 'Mild' },
+  { value: 3, label: 'Moderate' },
+  { value: 4, label: 'Severe' },
   { value: 5, label: 'Extreme' },
 ]
+
+/** Default severity for a new entry (Moderate). */
+export const DEFAULT_SEVERITY = 3
+
+/** Ratings at or above this (Severe, Extreme) show a note about getting help. */
+export const SEVERE_THRESHOLD = 4
 
 export const TIME_OF_DAY_OPTIONS = [
   'Morning',
