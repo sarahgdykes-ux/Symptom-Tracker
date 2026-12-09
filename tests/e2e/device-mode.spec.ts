@@ -59,7 +59,7 @@ test('edits and deletes an entry from history', async ({ page }) => {
   await logSymptom(page, 'Headache')
 
   await page.goto('/history')
-  await page.getByText('Actions').click()
+  await page.getByRole('button', { name: 'Actions' }).click()
   await page.getByRole('menuitem', { name: 'Edit' }).click()
   await page.getByRole('button', { name: 'Go to Edit Page' }).click()
 
@@ -70,7 +70,7 @@ test('edits and deletes an entry from history', async ({ page }) => {
   await page.waitForURL('/history')
   await expect(page.getByRole('heading', { name: 'Migraine' })).toBeVisible()
 
-  await page.getByText('Actions').click()
+  await page.getByRole('button', { name: 'Actions' }).click()
   await page.getByRole('menuitem', { name: 'Delete' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByText('No symptoms logged yet')).toBeVisible()
